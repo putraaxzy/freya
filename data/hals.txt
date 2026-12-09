@@ -1,0 +1,12 @@
+# vintf manifests
+vendor/etc/vintf/manifest.xml
+vendor/etc/vintf/manifest/*.xml
+odm/etc/vintf/manifest.xml
+odm/etc/vintf/manifest/*.xml
+vendor/manifest.xml
+odm/etc/manifest*.xml
+
+# init rc dirs
+vendor/etc/init
+odm/etc/init
+vendor/odm/etc/init

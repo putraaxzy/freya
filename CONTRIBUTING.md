@@ -23,6 +23,8 @@ Does it read the answer out of the dump, or does it assume one model?
 
 ## code
 
+- Names and paths freya looks for (partitions, props, libs, symbols)
+  go in `data/<module>.txt` under a `# section`, not in code.
 - Python uses small functions and no docstring essays. The long
   explanation goes in README.md, next to the command it belongs to.
 - No `\n` string building for output, print line by line.

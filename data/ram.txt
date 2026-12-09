@@ -1,0 +1,6 @@
+# memory bootargs
+mem
+vmalloc
+cma
+swiotlb
+memmap

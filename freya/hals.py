@@ -7,10 +7,9 @@ import os
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 
-MANIFESTS = ("vendor/etc/vintf/manifest.xml", "vendor/etc/vintf/manifest/*.xml",
-             "odm/etc/vintf/manifest.xml", "odm/etc/vintf/manifest/*.xml",
-             "vendor/manifest.xml", "odm/etc/manifest*.xml")
-RC_DIRS = ("vendor/etc/init", "odm/etc/init", "vendor/odm/etc/init")
+from . import data
+
+MANIFESTS, RC_DIRS = data.load("hals", "vintf manifests", "init rc dirs")
 
 
 @dataclass
@@ -73,21 +72,30 @@ def services(dump: str) -> list[Service]:
                     elif words[0] in ("on", "import"):
                         current = None
                     elif words[0] == "interface" and current and len(words) >= 3:
-                        current.interfaces.append(f"{words[1]}/{words[2]}")
+                        aidl = words[1] == "aidl"
+                        current.interfaces.append(words[2] if aidl else f"{words[1]}/{words[2]}")
     return out
 
 
 def serving(hal: Hal, svcs: list[Service]) -> tuple[list[Service], bool]:
     """(services, exact). exact: an rc interface line or a fragment/rc file
     pair names the HAL. otherwise a guess from the binary name."""
-    hits = [s for s in svcs if any(i.split("@")[0].split("::")[0] == hal.name
-                                   for i in s.interfaces)]
+    hits = [s for s in svcs if any(_package(i) == hal.name for i in s.interfaces)]
+    stem = ""
     if not hits and not hal.source.endswith("/manifest.xml"):
         stem = os.path.splitext(os.path.basename(hal.source))[0]
         hits = [s for s in svcs if os.path.splitext(os.path.basename(s.source))[0] == stem]
     if hits:
         return hits, True
-    guess = [s for s in svcs if os.path.basename(s.binary).startswith(hal.name + "@")
-             or os.path.basename(s.binary).startswith(hal.name + ".service")
-             or os.path.basename(s.binary).startswith(hal.name + "-service")]
+    names = [hal.name + "@", hal.name + ".service", hal.name + "-service"]
+    if stem:
+        names.append(stem + ".")    # fragment foo.xml, binary foo.mediatek
+    guess = [s for s in svcs if os.path.basename(s.binary).startswith(tuple(names))]
     return guess, False
+
+
+def _package(iface: str) -> str:
+    """android.hardware.boot@1.0::IBootControl/default or android.hardware.drm.IDrmFactory/clearkey
+    -> the HAL package name."""
+    name = iface.split("/")[0]
+    return name.split("@")[0] if "@" in name else name.rpartition(".")[0]

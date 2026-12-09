@@ -251,9 +251,9 @@ def test_blobs_dlopen_rules():
         assert blobs.hw_ident("audio.primary.mt6789.so", idx.props) == "audio.primary"
         assert blobs.hw_ident("audio.primary.x.so", idx.props) is None
         buf = b"\0/vendor/lib64/libbt-vendor.so\0audio\0primary\0"
-        assert blobs.dlopened(idx, "vendor/bin/svc", 64, ["libhardware.so"], buf) == [
+        assert blobs.dlopened(idx, "vendor/bin/svc", 64, ["libhardware.so"], buf, set()) == [
             "vendor/lib64/libbt-vendor.so", "vendor/lib64/hw/audio.primary.mt6789.so"]
-        assert blobs.dlopened(idx, "vendor/lib64/foo@1.0.so", 64, [], b"") == [
+        assert blobs.dlopened(idx, "vendor/lib64/foo@1.0.so", 64, [], b"", set()) == [
             "vendor/lib64/hw/foo@1.0-impl.so"]
 
 
@@ -344,6 +344,115 @@ def test_mmio_report():
         "0x0010450000  0x00000080  sram  -",
         "0x0010450010  0x00000008  x@10  -",
         "0x0011017000  0x00001000  i2c@11017000  [mediatek,mt6983-i2c]  irq spi 149  i2c_mt65xx"]
+
+
+def test_hals_aidl():
+    import tempfile
+    from freya import hals
+    with tempfile.TemporaryDirectory() as root:
+        _write(root, "vendor/etc/vintf/manifest/android.hardware.audio.service-aidl.xml",
+               '<manifest version="1.0" type="device"><hal format="aidl">'
+               "<name>android.hardware.audio.core</name><fqname>IModule/default</fqname></hal>"
+               '<hal format="aidl"><name>android.hardware.drm</name>'
+               "<fqname>IDrmFactory/clearkey</fqname></hal></manifest>")
+        _write(root, "vendor/etc/init/a.rc",
+               "service audio /vendor/bin/hw/android.hardware.audio.service-aidl.mediatek\n"
+               "service drm /vendor/bin/hw/drm-service\n"
+               "    interface aidl android.hardware.drm.IDrmFactory/clearkey\n")
+        audio, drm = hals.manifests(root)
+        svcs = hals.services(root)
+        served, exact = hals.serving(drm, svcs)
+        assert [s.name for s in served] == ["drm"] and exact
+        served, exact = hals.serving(audio, svcs)
+        assert [s.name for s in served] == ["audio"] and not exact
+
+
+def test_blobs_listed():
+    import tempfile
+    from freya import blobs
+    with tempfile.TemporaryDirectory() as root:
+        _write(root, "p.txt", "# audio\nvendor/lib64/a.so\n-vendor/lib64/b.so;FIX_SONAME\n"
+                              "vendor/etc/c.xml:vendor/etc/d.xml|0123abcd\n\n")
+        assert blobs.listed(os.path.join(root, "p.txt")) == {
+            "vendor/lib64/a.so", "vendor/lib64/b.so", "vendor/etc/c.xml"}
+
+
+def test_data_load():
+    import tempfile
+    from freya import data
+    real = data._DIR
+    try:
+        with tempfile.TemporaryDirectory() as root:
+            data._DIR = root
+            _write(root, "x.txt", "# a\none\ntwo\n\n# b\nthree\n")
+            _write(root, "bad.txt", "stray\n# a\none\n")
+            _write(root, "t.txt", "# t\nEVP_rc4 128 rc4\nEVP_bad 128\n")
+            assert data.load("x", "b", "a") == (("three",), ("one", "two"))
+            for fn, args in ((data.load, ("x", "c")), (data.load, ("bad", "a")), (data.table, ("t", "t", 3))):
+                try:
+                    fn(*args)
+                    assert False, args
+                except ValueError:
+                    pass
+    finally:
+        data._DIR = real
+
+
+def test_blobs_follow_symlink_stub():
+    import tempfile
+    from freya import blobs
+    with tempfile.TemporaryDirectory() as root:
+        _write(root, "vendor/bin/hw/cam", "mt6789/cam")
+        _write(root, "vendor/bin/hw/mt6789/cam", "")
+        _write(root, "vendor/lib64/libx.so", "/vendor/lib64/mt6789/libx.so")
+        _write(root, "vendor/lib64/mt6789/libx.so", "")
+        _write(root, "vendor/lib64/notes.so", "not a path")
+        assert blobs.link_target(root, "vendor/bin/hw/cam") == "vendor/bin/hw/mt6789/cam"
+        assert blobs.link_target(root, "vendor/lib64/libx.so") == "vendor/lib64/mt6789/libx.so"
+        assert blobs.link_target(root, "vendor/lib64/notes.so") is None
+        c = blobs.closure(root, ["vendor/bin/hw/cam"])
+        assert c.blobs == ["vendor/bin/hw/cam", "vendor/bin/hw/mt6789/cam"]
+
+
+def test_blobs_referenced():
+    import tempfile
+    from freya import blobs
+    with tempfile.TemporaryDirectory() as root:
+        for f in ("vendor/etc/thermal/policy_00.conf", "vendor/etc/thermal/policy_02.conf",
+                  "vendor/firmware/a.bin", "vendor/firmware/b.bin", "vendor/bin/x", "vendor/bin/hw/y"):
+            _write(root, f, "")
+        buf = (b"\0/vendor/etc/thermal/policy_%02d.conf\0/system/vendor/firmware/\0"
+               b"/vendor/bin\0/vendor/bin/%s\0/vendor/bin/x\0/data/vendor/etc/thermal/policy_00.conf\0")
+        assert blobs._printf_glob("%s_mipi_raw_tuning.so") == "*_mipi_raw_tuning.so"
+        assert blobs._printf_glob("lib%s.so") is None
+        assert blobs.referenced(root, buf) == [
+            "vendor/etc/thermal/policy_00.conf", "vendor/etc/thermal/policy_02.conf",
+            "vendor/firmware/a.bin", "vendor/firmware/b.bin", "vendor/bin/x"]
+
+
+def test_blobs_copies_and_twins():
+    import tempfile
+    from unittest import mock
+    from freya import blobs
+    with tempfile.TemporaryDirectory() as root:
+        for f in ("vendor/lib64/liba.so", "odm/lib64/liba.so", "vendor/lib/liba.so", "vendor/bin/x"):
+            _write(root, f, "")
+        deps = {"vendor/bin/x": ["liba.so"]}
+        with mock.patch.object(blobs, "needed", lambda p: (True, deps.get(os.path.relpath(p, root).replace(os.sep, "/"), []), b"")):
+            c = blobs.closure(root, ["vendor/bin/x"])
+        assert sorted(c.blobs) == ["odm/lib64/liba.so", "vendor/bin/x", "vendor/lib/liba.so", "vendor/lib64/liba.so"]
+
+
+def test_blobs_by_name():
+    import tempfile
+    from freya import blobs
+    with tempfile.TemporaryDirectory() as root:
+        for f in ("vendor/etc/ecc_list_OP01.xml", "vendor/etc/ecc_list_OP02.xml", "vendor/etc/slp_conf",
+                  "vendor/etc/a/config.xml", "vendor/etc/b/config.xml"):
+            _write(root, f, "")
+        idx = blobs.Index(root)
+        assert blobs._by_name(idx, {"ecc_list_", "slp_conf", "config.xml"}) == [
+            "vendor/etc/ecc_list_OP01.xml", "vendor/etc/ecc_list_OP02.xml", "vendor/etc/slp_conf"]
 
 
 def _run():

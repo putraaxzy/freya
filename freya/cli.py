@@ -21,12 +21,13 @@
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import sys
 
-from . import (__version__, blobs, bringup, decrypt, dts, hals, hunt, ident, info, lk, mods,
-               mmio, native, panel, ram, scan, verify)
+from . import (__version__, blobs, bringup, decrypt, dts, hals, hunt, ident, info, lk, mmio, mods,
+               native, panel, ram, scan, verify)
 
 
 def _read(path: str) -> bytes:
@@ -281,13 +282,16 @@ def _cmd_hals(a) -> int:
 
 
 def _hal_groups(dump: str):
-    """HALs that share a serving binary set become one group, rc and VINTF fragment included."""
+    """HALs that share a serving binary set become one group, rc and VINTF fragment included.
+    every other vendor init service, rc file and VINTF fragment gets a group of its own."""
     svcs = hals.services(dump)
-    groups, unserved = {}, []
+    groups, unserved, orphans = {}, [], {}
     for h in hals.manifests(dump):
         served, exact = hals.serving(h, svcs)
         if not served:
             unserved.append(h.name)
+            if not h.source.endswith("/manifest.xml"):
+                orphans.setdefault(h.source, []).append(h.name)
             continue
         key = tuple(sorted({s.binary.lstrip("/") for s in served}))
         g = groups.setdefault(key, {"names": [], "exact": True, "extra": []})
@@ -299,28 +303,59 @@ def _hal_groups(dump: str):
             g["extra"].append(h.source)
     out = [(", ".join(g["names"]) + ("" if g["exact"] else "  (guess)"), list(key),
             list(dict.fromkeys(g["extra"]))) for key, g in sorted(groups.items(), key=lambda kv: kv[1]["names"][0])]
+    roots = {b for key in groups for b in key}
+    for s in svcs:
+        if s.binary.lstrip("/") not in roots:
+            roots.add(s.binary.lstrip("/"))
+            out.append((f"{s.name}  (init service)", [s.binary.lstrip("/")], [s.source]))
+    used = {f for _, _, extra in out for f in extra}
+    for pat in blobs.ALWAYS:
+        for path in sorted(glob.glob(os.path.join(dump, pat))):
+            rel = os.path.relpath(path, dump).replace(os.sep, "/")
+            out.append((f"{os.path.basename(rel)}  (always loaded)", [], [rel]))
+    for src, names in orphans.items():
+        if src not in used:
+            out.append((", ".join(dict.fromkeys(names)) + "  (no binary)", [], [src]))
+    for d in hals.RC_DIRS:
+        for path in sorted(glob.glob(os.path.join(dump, d, "*.rc"))):
+            rel = os.path.relpath(path, dump).replace(os.sep, "/")
+            if rel not in used:
+                out.append((f"{os.path.basename(rel)}  (init rc)", [], [rel]))
     return out, unserved
 
 
 def _blobs_all(a) -> int:
     groups, unserved = _hal_groups(a.dump)
     secs, shared, c = blobs.sections(a.dump, groups)
-    for title, files in secs:
-        print(f"# {title}")
-        for f in files:
-            print(f)
-        print()
-    if shared:
-        print("# shared")
-        for f in shared:
-            print(f)
-    print(f"{len(secs)} HAL group(s), {len(c.blobs)} vendor file(s), {len(shared)} shared,"
-          f" {len(c.dlopen)} by dlopen, {len(c.system)} lib(s) from system", file=sys.stderr)
+    got = set(c.blobs)
+    rest = [f for f in blobs.vendor_files(a.dump) if f not in got]
+    if a.vs:
+        _blobs_vs(a.dump, c.blobs, a.vs)
+    else:
+        for title, files in secs + [("shared", shared)] + [("unreferenced, nothing in the dump names these", rest if a.rest else [])]:
+            if files:
+                print(f"# {title}")
+                for f in files:
+                    print(f)
+                print()
+    print(f"{len(secs)} group(s), {len(c.blobs)} vendor file(s), {len(shared)} shared,"
+          f" {len(c.dlopen)} by dlopen, {len(c.named)} by path, {len(c.system)} lib(s) from system,"
+          f" {len(rest)} unreferenced", file=sys.stderr)
     for name in unserved:
         print(f"no binary found for {name}", file=sys.stderr)
     for lib, user in c.missing.items():
         print(f"missing {lib}  (needed by {user})", file=sys.stderr)
     return 0
+
+
+def _blobs_vs(dump: str, files: list[str], ref_path: str) -> None:
+    ref, mine = blobs.listed(ref_path), set(files)
+    absent = {f for f in ref if not os.path.exists(os.path.join(dump, f))}
+    for f in sorted(ref - mine - absent):
+        print(f"- {f}")
+    for f in sorted(mine - ref):
+        print(f"+ {f}")
+    print(f"{len(absent)} file(s) in {ref_path} are not in this dump", file=sys.stderr)
 
 
 def _cmd_blobs(a) -> int:
@@ -336,8 +371,11 @@ def _cmd_blobs(a) -> int:
         print("nothing to resolve: give dump-relative ELF paths or --hal", file=sys.stderr)
         return 2
     c = blobs.closure(a.dump, roots)
-    for rel in c.blobs:
-        print(rel)
+    if a.vs:
+        _blobs_vs(a.dump, c.blobs, a.vs)
+    else:
+        for rel in c.blobs:
+            print(rel)
     print(f"{len(c.blobs)} vendor file(s), {len(c.dlopen)} by dlopen,"
           f" {len(c.system)} lib(s) from system", file=sys.stderr)
     for lib, user in c.missing.items():
@@ -424,6 +462,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("roots", nargs="*", help="dump-relative ELF paths, e.g. vendor/bin/hw/...")
     s.add_argument("--hal", help="add the binaries serving every HAL whose name contains this")
     s.add_argument("--all", action="store_true", help="every served HAL, grouped, shared libs last")
+    s.add_argument("--vs", metavar="TXT", help="diff against a proprietary-files.txt, - only there, + only here")
+    s.add_argument("--rest", action="store_true", help="with --all, also list the vendor files nothing names")
     s.set_defaults(fn=_cmd_blobs)
 
     s = sub.add_parser("ram", help="RAM map of a dtb: memory, reserved-memory, users")

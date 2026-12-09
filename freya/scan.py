@@ -16,12 +16,11 @@ import os
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, asdict
 
-from . import ident
+from . import data, ident
 
 _SNIFF = 1 << 16
-_SKIP_DIRS = {".git", "cacerts"}
-_SKIP_EXT = {".apk", ".jar", ".odex", ".vdex", ".art", ".ttf", ".otf",
-             ".png", ".jpg", ".webp", ".mp3", ".mp4", ".ogg"}
+_dirs, _ext = data.load("scan", "skip dirs", "skip extensions")
+_SKIP_DIRS, _SKIP_EXT = set(_dirs), set(_ext)
 
 
 @dataclass

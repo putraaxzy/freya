@@ -2,9 +2,10 @@
 """RAM map of a devicetree: memory, reserved-memory and the nodes using each region."""
 from __future__ import annotations
 
+from . import data
 from .dts import cells, num
 
-BOOT_KEYS = ("mem", "vmalloc", "cma", "swiotlb", "memmap")
+BOOT_KEYS, = data.load("ram", "memory bootargs")
 
 
 def report(nodes: dict[str, dict[str, bytes]]) -> list[str]:

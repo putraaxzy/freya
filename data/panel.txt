@@ -1,0 +1,16 @@
+# dsi writes
+mipi_dsi_dcs_write_buffer dcs
+mipi_dsi_dcs_write dcs
+mipi_dsi_generic_write gen
+
+# shown calls
+gpiod_set_value
+gpiod_set_value_cansleep
+devm_gpiod_get
+devm_gpiod_get_index
+mtk_panel_i2c_write_bytes
+msleep
+usleep_range
+usleep_range_state
+regulator_enable
+regulator_disable

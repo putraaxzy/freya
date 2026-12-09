@@ -1,0 +1,26 @@
+# vendor partitions
+vendor
+odm
+
+# system partitions
+system
+system_ext
+product
+
+# vendor prop files
+vendor/build.prop
+odm/etc/build.prop
+
+# hw_get_module props
+ro.hardware
+ro.product.board
+ro.board.platform
+ro.arch
+
+# hw_get_module loader
+libhardware.so
+
+# always loaded
+vendor/apex/*.apex
+vendor/apex/*.capex
+odm/apex/*.apex

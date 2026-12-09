@@ -1,0 +1,18 @@
+# skip dirs
+.git
+cacerts
+
+# skip extensions
+.apk
+.jar
+.odex
+.vdex
+.art
+.ttf
+.otf
+.png
+.jpg
+.webp
+.mp3
+.mp4
+.ogg

@@ -4,16 +4,9 @@ from __future__ import annotations
 
 import os
 
-PROP_FILES = ("build.prop", "default.prop", "prop.default")
-KEYS = (
-    "ro.product.vendor.brand", "ro.product.vendor.model", "ro.product.vendor.device",
-    "ro.product.board", "ro.board.platform", "ro.soc.manufacturer", "ro.soc.model",
-    "ro.build.version.release", "ro.build.version.sdk", "ro.build.version.security_patch",
-    "ro.vendor.build.security_patch", "ro.product.first_api_level", "ro.board.api_level",
-    "ro.board.first_api_level", "ro.vndk.version", "ro.build.display.id",
-    "ro.vendor.build.fingerprint", "ro.treble.enabled", "ro.build.ab_update",
-    "ro.virtual_ab.enabled", "ro.boot.dynamic_partitions",
-)
+from . import data
+
+PROP_FILES, KEYS = data.load("info", "prop file names", "identity props")
 
 
 def props(path: str) -> dict[str, str]:

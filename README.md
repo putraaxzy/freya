@@ -207,6 +207,7 @@ checklist for a GSI or ROM port: every `vendor.transsion.*` and
 python -m freya blobs dump --hal fingerprint > proprietary-files.txt
 python -m freya blobs dump vendor/bin/hw/android.hardware.health@2.1-service
 python -m freya blobs dump --all > proprietary-files.txt
+python -m freya blobs dump --all --rest > proprietary-files.txt
 ```
 
 `--all` walks every HAL that has a serving binary. HALs served by the
@@ -214,7 +215,29 @@ same binary share one `# section`, with the rc file and VINTF fragment
 listed next to the binary. A lib that two sections pull in moves to
 `# shared` at the end, so every path is listed once. A section built
 from a binary name match is marked `(guess)`, HALs with no binary go to
-stderr. Tecno X6886 dump, 1.1 s
+stderr. Every other vendor init service (camerahalserver and the like,
+which serve nothing freya can link to a HAL) gets a section of its own,
+marked `(init service)`, and so does every rc file left, `(init rc)`,
+every VINTF fragment no binary serves, `(no binary)`, and every file
+`data/blobs.txt` lists under `# always loaded`, such as `vendor/apex/*.apex`.
+
+Besides `DT_NEEDED` and dlopen, a file pulls in what its `/vendor/...`
+and `/odm/...` path strings name: a file, every file of a directory
+that has no subdirectories, or a printf pattern such as
+`thermal_policy_%02d.conf` or `%s_mipi_raw_tuning.so` matched by glob
+when at least 8 of its chars are literal. Strings in `.rodata` count
+too: one a lib name starts with up to an `_`, also as a path part
+(`/sensor/gc02m30_mipi_raw/config_` pulls `gc02m30_mipi_raw_tuning.so`),
+the name of a vendor file when only one file has it (`slp_conf`), and a
+prefix ending in `_` or `-` (`ecc_list_`). A lib64 lib brings its 32 bit
+build along, and a lib brings every other copy of its name (`odm/lib64`
+next to `vendor/lib64/mt6855`). Symlinks are followed, also the small
+text stubs a dump cloned on Windows keeps in their place. A group stops
+at files another group starts from. X6886 dump, 9 s
+
+What nothing in the dump names is counted on stderr, `--rest` lists it
+in a last section to review by hand: tuning libs of sensors another SKU
+carries, tools only a factory build starts.
 
 ```
 # android.hardware.light
@@ -224,7 +247,7 @@ vendor/lib64/vendor.mediatek.hardware.mtklight-V1-ndk.so
 vendor/etc/init/lights-mtk-default.rc
 vendor/etc/vintf/manifest/lights-mtk-default.xml
 
-44 HAL group(s), 305 vendor file(s), 48 shared
+162 group(s), 2573 vendor file(s), 1515 shared, 172 by dlopen, 346 by path, 1350 unreferenced
 ```
 
 Follows `DT_NEEDED` from the given ELFs (or from the binaries serving
@@ -242,11 +265,15 @@ vendor/lib64/libtranlog.so
 5 vendor file(s), 9 lib(s) from system
 ```
 
+`--vs other/proprietary-files.txt` prints the difference to a hand kept
+list, such as one from the LineageOS tree of a sibling device: `-` for a
+file the list has and the closure missed, `+` for one only freya found.
+Files the list names that this dump does not carry are only counted.
+
 Libs loaded with `dlopen()` join the closure too: a `.so` name an ELF
 carries as a string, the HIDL passthrough `hw/<pkg>@<ver>-impl*.so` of an
 interface lib, and the `hw/<id>.<variant>.so` that `hw_get_module` picks
-from `ro.hardware.<id>`, `ro.board.platform` and friends. Names built at
-runtime still escape it, `freya strings <binary> -f .so` shows the rest.
+from `ro.hardware.<id>`, `ro.board.platform` and friends.
 
 ## kernel modules
 
@@ -322,7 +349,7 @@ python -m freya ram dump/vendor_boot/dtb live.fdt
 
 Prints the `memory` nodes, every `reserved-memory` region and the nodes
 that point at it through `memory-region`, plus the memory bootargs.
-Tecno X6886:
+X6886:
 
 ```
   0x40000000  0x040000000   1024.00 MiB  memory
@@ -351,7 +378,7 @@ with its compatible, its interrupts and the stock .ko that claims it.
 `reg` is translated through each parent `ranges`, children of i2c or spi
 buses are left out since their `reg` is a bus address. GIC interrupts
 print as `spi`/`ppi` and the number in the tree, others as the controller
-name and the first cell. Tecno X6886:
+name and the first cell. X6886:
 
 ```
 0x0010217400  0x00000080  i2c@11017000  [mediatek,mt6983-i2c]  irq spi 149  i2c_mt65xx
@@ -437,6 +464,7 @@ not. The trade-off is that it does not follow branches:
 ```
 freya/      ident, scan, hunt, decrypt, verify, info, hals, blobs, mods, bringup, dts, ram, mmio, lk, panel, native, cli
 native/     C core, one file per job + build.sh
+data/       names and paths each module looks for, one txt per module
 tests/      self-contained smoke checks
 docs/       README figures
 ```

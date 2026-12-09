@@ -6,12 +6,11 @@ from dataclasses import dataclass
 
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
 
+from . import data
+
 UDELAY_MULT = 0x10c7    # __const_udelay(n * 0x10c7) == udelay(n)
-DSI = {"mipi_dsi_dcs_write_buffer": "dcs", "mipi_dsi_dcs_write": "dcs",
-       "mipi_dsi_generic_write": "gen"}
-SHOW = {"gpiod_set_value", "gpiod_set_value_cansleep", "devm_gpiod_get",
-        "devm_gpiod_get_index", "mtk_panel_i2c_write_bytes", "msleep",
-        "usleep_range", "usleep_range_state", "regulator_enable", "regulator_disable"}
+DSI = dict(data.table("panel", "dsi writes", 2))
+SHOW = set(*data.load("panel", "shown calls"))
 # these read their first operand, so its tracked value survives
 KEEP = {"str", "stp", "strb", "strh", "stur", "cmp", "cmn", "tst", "tbz", "tbnz",
         "cbz", "cbnz", "b", "ret", "nop"}

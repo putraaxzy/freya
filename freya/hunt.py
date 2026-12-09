@@ -13,17 +13,10 @@ from dataclasses import dataclass, field
 
 from capstone import Cs, CS_ARCH_ARM64, CS_MODE_LITTLE_ENDIAN
 
-from . import native
+from . import data, native
 
-# EVP_<cipher> helper -> (bits, mode). add a row when a new cipher turns up.
-_CIPHERS = {
-    "EVP_aes_128_cbc": (128, "cbc"), "EVP_aes_192_cbc": (192, "cbc"),
-    "EVP_aes_256_cbc": (256, "cbc"), "EVP_aes_128_ctr": (128, "ctr"),
-    "EVP_aes_256_ctr": (256, "ctr"), "EVP_aes_128_ecb": (128, "ecb"),
-    "EVP_aes_256_ecb": (256, "ecb"), "EVP_aes_128_gcm": (128, "gcm"),
-    "EVP_aes_256_gcm": (256, "gcm"), "EVP_rc4": (128, "rc4"),
-}
-_INIT = ("EVP_DecryptInit_ex", "EVP_EncryptInit_ex", "EVP_CipherInit_ex")
+_INIT, = data.load("hunt", "cipher init")
+_CIPHERS = {name: (int(bits), mode) for name, bits, mode in data.table("hunt", "ciphers", 3)}
 
 _BL_OPC = 0b100101  # top 6 bits of an aarch64 BL opcode
 
