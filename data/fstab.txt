@@ -1,0 +1,21 @@
+# image size vars
+boot BOARD_BOOTIMAGE_PARTITION_SIZE
+init_boot BOARD_INIT_BOOT_IMAGE_PARTITION_SIZE
+vendor_boot BOARD_VENDOR_BOOTIMAGE_PARTITION_SIZE
+recovery BOARD_RECOVERYIMAGE_PARTITION_SIZE
+dtbo BOARD_DTBOIMG_PARTITION_SIZE
+
+# aosp partitions
+system
+system_ext
+vendor
+product
+odm
+vendor_dlkm
+odm_dlkm
+system_dlkm
+
+# fstab suffix props
+ro.boot.fstab_suffix
+ro.hardware
+ro.board.platform

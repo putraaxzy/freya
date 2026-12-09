@@ -350,6 +350,31 @@ That one table turns up the second panel source on the RS4 (TD4160 with
 an OmniVision touch controller next to the FT8057S), and names the .ko
 to feed `freya panel` for each.
 
+## partitions
+
+```sh
+python -m freya fstab dump >> BoardConfig.mk
+```
+
+Reads the fstab init picks, `fstab.<ro.board.platform>` in the first
+stage ramdisk, and prints the partition lines of a BoardConfig.mk: A/B,
+the logical partitions AOSP builds with their fs, metadata, userdata fs,
+and the size of `boot`, `vendor_boot` and `dtbo` images found in the
+dump. Transsion `tr_*` logical partitions are left out, AOSP does not
+build them. The super group name and size are not in the dump.
+
+```
+AB_OTA_UPDATER := true
+BOARD_SUPER_PARTITION_GROUPS := main
+BOARD_MAIN_PARTITION_LIST := system system_ext vendor product odm vendor_dlkm odm_dlkm system_dlkm
+BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs
+TARGET_COPY_OUT_SYSTEM_EXT := system_ext
+...
+BOARD_USES_METADATA_PARTITION := true
+TARGET_USERIMAGES_USE_F2FS := true
+BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
+```
+
 ## RAM map
 
 ```sh
@@ -472,7 +497,7 @@ not. The trade-off is that it does not follow branches:
 ## layout
 
 ```
-freya/      ident, scan, hunt, decrypt, verify, info, hals, blobs, mods, bringup, dts, overlay, ram, mmio, lk, panel, native, cli
+freya/      ident, scan, hunt, decrypt, verify, info, hals, blobs, mods, bringup, dts, overlay, fstab, ram, mmio, lk, panel, native, cli
 native/     C core, one file per job + build.sh
 data/       names and paths each module looks for, one txt per module
 tests/      self-contained smoke checks

@@ -506,6 +506,40 @@ def test_overlay_lookup_like_libfdt():
     assert overlay.lookup(tree, "/soc/gpio@2") is None
 
 
+def test_fstab_board():
+    import tempfile
+    from freya import fstab
+    first_stage = "vendor_boot/ramdisk/first_stage_ramdisk"
+    with tempfile.TemporaryDirectory() as root:
+        _write(root, "vendor/build.prop", "ro.board.platform=mt6789\n")
+        _write(root, f"{first_stage}/fstab.emmc", "")
+        _write(root, f"{first_stage}/fstab.mt6789", "\n".join([
+            "system  /system  erofs  ro  wait,slotselect,avb=vbmeta_system,logical,first_stage_mount",
+            "system  /system  ext4   ro  wait,slotselect,avb=vbmeta_system,logical,first_stage_mount",
+            "vendor  /vendor  erofs  ro  wait,slotselect,avb,logical,first_stage_mount",
+            "tr_misc /tr_misc erofs  ro  wait,slotselect,avb,logical,first_stage_mount",
+            "/dev/block/by-name/metadata /metadata ext4 noatime wait,check,formattable",
+            "/dev/block/by-name/userdata /data     f2fs noatime wait,check,fileencryption=aes-256-xts",
+        ]))
+        _write(root, "dtbo.img", "x" * 4096)
+
+        path = fstab.find(root)
+        lines = fstab.board(fstab.parse(path), fstab.image_sizes(root))
+
+    assert path.endswith("fstab.mt6789")
+    assert lines == [
+        "AB_OTA_UPDATER := true",
+        "BOARD_SUPER_PARTITION_GROUPS := main",
+        "BOARD_MAIN_PARTITION_LIST := system vendor",
+        "BOARD_SYSTEMIMAGE_FILE_SYSTEM_TYPE := erofs",
+        "TARGET_COPY_OUT_VENDOR := vendor",
+        "BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE := erofs",
+        "BOARD_USES_METADATA_PARTITION := true",
+        "TARGET_USERIMAGES_USE_F2FS := true",
+        "BOARD_DTBOIMG_PARTITION_SIZE := 4096",
+    ]
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

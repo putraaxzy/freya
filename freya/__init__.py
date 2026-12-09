@@ -29,6 +29,7 @@ Module map.
     bringup  ikconfig + ELF symtab -> kernel bringup report
     dts      dtb decompile, compatible inventory vs mainline bindings
     overlay  apply a dtbo overlay to a base dtb, as the bootloader does
+    fstab    BoardConfig.mk partition lines from the fstab init picks
     ram      memory, reserved-memory and their users from a dtb
     mmio     MMIO windows and IRQs per DT node, with the stock .ko
     lk       MTK LK images, LCM_setting_table panel init tables

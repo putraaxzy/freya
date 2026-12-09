@@ -26,8 +26,8 @@ import json
 import os
 import sys
 
-from . import (__version__, blobs, bringup, decrypt, dts, hals, hunt, ident, info, lk, mmio, mods,
-               native, overlay, panel, ram, scan, verify)
+from . import (__version__, blobs, bringup, decrypt, dts, fstab, hals, hunt, ident, info, lk, mmio,
+               mods, native, overlay, panel, ram, scan, verify)
 
 
 def _read(path: str) -> bytes:
@@ -189,6 +189,16 @@ def _dts_files(path: str) -> list[str]:
         out.append(dts.decompile(dtb))
         print(f"{dtb} -> {out[-1]}")
     return out
+
+
+def _cmd_fstab(a) -> int:
+    path = fstab.find(a.dump)
+    if not path:
+        print(f"no fstab found in {a.dump}", file=sys.stderr)
+        return 1
+    for line in fstab.board(fstab.parse(path), fstab.image_sizes(a.dump)):
+        print(line)
+    return 0
 
 
 def _cmd_ram(a) -> int:
@@ -490,6 +500,10 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--vs", metavar="TXT", help="diff against a proprietary-files.txt, - only there, + only here")
     s.add_argument("--rest", action="store_true", help="with --all, also list the vendor files nothing names")
     s.set_defaults(fn=_cmd_blobs)
+
+    s = sub.add_parser("fstab", help="BoardConfig.mk partition lines from the fstab of a dump")
+    s.add_argument("dump")
+    s.set_defaults(fn=_cmd_fstab)
 
     s = sub.add_parser("ram", help="RAM map of a dtb: memory, reserved-memory, users")
     s.add_argument("files", nargs="+", help="dtb, DT table or /sys/firmware/fdt, later ones are diffed against the first")
