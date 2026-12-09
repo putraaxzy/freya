@@ -16,6 +16,7 @@ class Module:
     compats: list[str] = field(default_factory=list)
     depends: list[str] = field(default_factory=list)
     firmware: list[str] = field(default_factory=list)
+    fw_files: list[str] = field(default_factory=list)
     vermagic: str = ""
     description: str = ""
 
@@ -51,6 +52,31 @@ def scan(root: str) -> list[Module]:
     paths = [os.path.join(d, f) for d, _, files in os.walk(root) for f in files if f.endswith(".ko")]
     with ThreadPoolExecutor() as pool:     # file reads release the GIL
         return sorted(pool.map(modinfo, paths), key=lambda m: m.name)
+
+
+def firmware_files(root: str) -> dict[str, str]:
+    """basename -> root-relative path of every file under a dir named firmware."""
+    out: dict[str, str] = {}
+    for d, _, files in os.walk(root):
+        rel = os.path.relpath(d, root).replace(os.sep, "/")
+        if "firmware" in rel.split("/"):
+            for f in files:
+                out.setdefault(f, f"{rel}/{f}")
+    return out
+
+
+def fw_named(path: str, fw: dict[str, str]) -> list[str]:
+    """paths of the firmware files a .ko names in code, MODULE_FIRMWARE() or not."""
+    with open(path, "rb") as fh:
+        buf = fh.read()
+    hits = set()
+    for off, n in native.strings(buf, 6):
+        s = buf[off:off + n].decode("ascii").rsplit("/", 1)[-1]
+        if s in fw:
+            hits.add(s)
+        elif len(s) >= 8 and s[-1] in "_-":
+            hits.update(f for f in fw if f.startswith(s))
+    return sorted(fw[f] for f in hits)
 
 
 def by_compat(mods: list[Module]) -> dict[str, list[str]]:

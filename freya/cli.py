@@ -194,17 +194,23 @@ def _cmd_info(a) -> int:
 
 def _cmd_mods(a) -> int:
     found = mods.scan(a.dir)
+    if a.fw:
+        fw = mods.firmware_files(a.dir)
+        for m in found:
+            m.fw_files = mods.fw_named(m.path, fw)
     for magic in sorted({m.vermagic for m in found}):
         print(f"vermagic {magic}  ({sum(m.vermagic == magic for m in found)} modules)")
     print()
     for m in found:
-        if a.fw and not m.firmware:
+        if a.fw and not m.firmware and not m.fw_files:
             continue
         print(f"{m.name}  {m.description}".rstrip())
         if m.compats:
             print(f"    of:  {' '.join(m.compats)}")
         if m.firmware:
             print(f"    fw:  {' '.join(m.firmware)}")
+        for path in m.fw_files:
+            print(f"    file {path}")
         if m.depends and not a.fw:
             print(f"    dep: {' '.join(m.depends)}")
     return 0

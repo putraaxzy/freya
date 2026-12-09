@@ -267,11 +267,11 @@ focaltech_ft8057s_spi  FocalTech Touchscreen Driver
 ```
 
 The vermagic names the KMI branch (`android12-9` is android12-5.10), so
-it says which GKI can boot these modules unchanged. `--fw` lists only
-modules that declare `MODULE_FIRMWARE()`. Vendor modules mostly skip
-that macro and name the file in code, so an empty list is not proof
-of no firmware. `freya strings <ko> -f .bin` is the next place to look,
-names are often built at runtime (`%s%s.bin` in the FocalTech .ko).
+it says which GKI can boot these modules unchanged. `--fw` lists the
+`MODULE_FIRMWARE()` names, plus every file under a `firmware` dir of the
+dump that the .ko names in code, whole or as a prefix (`gt9896s_cfg_`).
+Names built from `%s%s.bin` stay unmatched, `freya strings <ko> -f .bin`
+is the next place to look.
 
 ## device tree
 

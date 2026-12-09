@@ -257,6 +257,18 @@ def test_blobs_dlopen_rules():
             "vendor/lib64/hw/foo@1.0-impl.so"]
 
 
+def test_mods_fw_named():
+    import tempfile
+    from freya import mods
+    with tempfile.TemporaryDirectory() as root:
+        for f in ("WMT_SOC.cfg", "gt9896s_cfg_6789v01.bin", "other.bin"):
+            _write(root, f"vendor/firmware/{f}", "")
+        _write(root, "x.ko", "\0WMT_SOC.cfg\0gt9896s_cfg_\0")
+        fw = mods.firmware_files(root)
+        assert mods.fw_named(os.path.join(root, "x.ko"), fw) == [
+            "vendor/firmware/WMT_SOC.cfg", "vendor/firmware/gt9896s_cfg_6789v01.bin"]
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
