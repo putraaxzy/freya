@@ -256,7 +256,7 @@ def _blobs_all(a) -> int:
         for f in shared:
             print(f)
     print(f"{len(secs)} HAL group(s), {len(c.blobs)} vendor file(s), {len(shared)} shared,"
-          f" {len(c.system)} lib(s) from system", file=sys.stderr)
+          f" {len(c.dlopen)} by dlopen, {len(c.system)} lib(s) from system", file=sys.stderr)
     for name in unserved:
         print(f"no binary found for {name}", file=sys.stderr)
     for lib, user in c.missing.items():
@@ -279,8 +279,8 @@ def _cmd_blobs(a) -> int:
     c = blobs.closure(a.dump, roots)
     for rel in c.blobs:
         print(rel)
-    print(f"{len(c.blobs)} vendor file(s), {len(c.system)} lib(s) from system",
-          file=sys.stderr)
+    print(f"{len(c.blobs)} vendor file(s), {len(c.dlopen)} by dlopen,"
+          f" {len(c.system)} lib(s) from system", file=sys.stderr)
     for lib, user in c.missing.items():
         print(f"missing {lib}  (needed by {user})", file=sys.stderr)
     return 0

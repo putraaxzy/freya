@@ -242,10 +242,11 @@ vendor/lib64/libtranlog.so
 5 vendor file(s), 9 lib(s) from system
 ```
 
-`DT_NEEDED` misses what a HAL loads with `dlopen()`: `hw/` modules such
-as `hwcomposer.<platform>.so`, sensor sub-HALs, fingerprint TA clients.
-Add those as extra roots, `freya strings <binary> -f .so` shows the
-names a binary carries.
+Libs loaded with `dlopen()` join the closure too: a `.so` name an ELF
+carries as a string, the HIDL passthrough `hw/<pkg>@<ver>-impl*.so` of an
+interface lib, and the `hw/<id>.<variant>.so` that `hw_get_module` picks
+from `ro.hardware.<id>`, `ro.board.platform` and friends. Names built at
+runtime still escape it, `freya strings <binary> -f .so` shows the rest.
 
 ## kernel modules
 

@@ -206,7 +206,7 @@ def test_blobs_closure_vendor_system_missing():
     try:
         with tempfile.TemporaryDirectory() as root:
             blobs.needed = lambda p: (
-                True, deps.get(os.path.relpath(p, root).replace(os.sep, "/"), []))
+                True, deps.get(os.path.relpath(p, root).replace(os.sep, "/"), []), b"")
             for rel in ("vendor/bin/hw/svc", "vendor/lib64/libv.so", "system/lib64/libutils.so"):
                 _write(root, rel, "")
             c = blobs.closure(root, ["vendor/bin/hw/svc"])
@@ -225,7 +225,7 @@ def test_blobs_sections_shared_once():
     try:
         with tempfile.TemporaryDirectory() as root:
             blobs.needed = lambda p: (
-                True, deps.get(os.path.relpath(p, root).replace(os.sep, "/"), []))
+                True, deps.get(os.path.relpath(p, root).replace(os.sep, "/"), []), b"")
             for rel in ("vendor/bin/hw/a", "vendor/bin/hw/b", "vendor/lib64/liba.so",
                         "vendor/lib64/libc2.so"):
                 _write(root, rel, "")
@@ -237,6 +237,24 @@ def test_blobs_sections_shared_once():
             assert len(c.blobs) == len(set(c.blobs)) == 5
     finally:
         blobs.needed = real
+
+
+def test_blobs_dlopen_rules():
+    import tempfile
+    from freya import blobs
+    with tempfile.TemporaryDirectory() as root:
+        _write(root, "vendor/build.prop", "ro.board.platform=mt6789\n")
+        for rel in ("vendor/lib64/libbt-vendor.so", "vendor/lib64/hw/foo@1.0-impl.so",
+                    "vendor/lib64/hw/audio.primary.mt6789.so", "vendor/lib64/hw/audio.primary.x.so"):
+            _write(root, rel, "")
+        idx = blobs.Index(root)
+        assert blobs.hw_ident("audio.primary.mt6789.so", idx.props) == "audio.primary"
+        assert blobs.hw_ident("audio.primary.x.so", idx.props) is None
+        buf = b"\0/vendor/lib64/libbt-vendor.so\0audio\0primary\0"
+        assert blobs.dlopened(idx, "vendor/bin/svc", 64, ["libhardware.so"], buf) == [
+            "vendor/lib64/libbt-vendor.so", "vendor/lib64/hw/audio.primary.mt6789.so"]
+        assert blobs.dlopened(idx, "vendor/lib64/foo@1.0.so", 64, [], b"") == [
+            "vendor/lib64/hw/foo@1.0-impl.so"]
 
 
 def _run():
