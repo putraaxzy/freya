@@ -305,7 +305,17 @@ is the next place to look.
 ```sh
 python -m freya dts dump/vendor_dtbimg/*.dtb --compat
 python -m freya dts dump/dtbo/*.dtb --linux ~/linux --mods dump
+python -m freya dts dump/vendor_boot/dtb.img --overlay dump/dtbo.img
 ```
+
+`--overlay` applies each overlay of a `dtbo.img` to the first base dtb
+it fits, the way the bootloader does, and decompiles the result: the
+tree the kernel really boots with, labels kept. Phandles are renumbered,
+`__fixups__` and `__local_fixups__` resolved, and paths matched the
+libfdt way. On five MTK dumps (MT6768 to MT6895) the result is node for
+node what `fdtoverlay` gives, and it runs on Windows, where
+`fdtoverlay` does not. A Qualcomm dtbo picks its base by the labels it
+needs, not by `qcom,msm-id`.
 
 Decompiles a `.dtb` with `dtc` (must be on PATH) and lists every distinct
 `compatible` string with how many nodes use it. `--linux` points at a
@@ -462,7 +472,7 @@ not. The trade-off is that it does not follow branches:
 ## layout
 
 ```
-freya/      ident, scan, hunt, decrypt, verify, info, hals, blobs, mods, bringup, dts, ram, mmio, lk, panel, native, cli
+freya/      ident, scan, hunt, decrypt, verify, info, hals, blobs, mods, bringup, dts, overlay, ram, mmio, lk, panel, native, cli
 native/     C core, one file per job + build.sh
 data/       names and paths each module looks for, one txt per module
 tests/      self-contained smoke checks

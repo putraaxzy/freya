@@ -28,6 +28,7 @@ Module map.
     mods     .ko inventory: DT compatibles, deps, firmware, vermagic
     bringup  ikconfig + ELF symtab -> kernel bringup report
     dts      dtb decompile, compatible inventory vs mainline bindings
+    overlay  apply a dtbo overlay to a base dtb, as the bootloader does
     ram      memory, reserved-memory and their users from a dtb
     mmio     MMIO windows and IRQs per DT node, with the stock .ko
     lk       MTK LK images, LCM_setting_table panel init tables

@@ -83,6 +83,48 @@ def parse(blob: bytes) -> dict[str, dict[str, bytes]]:
             return nodes
 
 
+def build(nodes: dict[str, dict[str, bytes]], rsvmap: bytes = b"") -> bytes:
+    """{node path: {property: raw value}} -> flattened devicetree, parse() in reverse."""
+    kids: dict[str, list[str]] = {}
+    for p in nodes:
+        if p != "/":
+            kids.setdefault(p.rsplit("/", 1)[0] or "/", []).append(p)
+    names: dict[str, int] = {}
+    strings, body = bytearray(), bytearray()
+
+    def put(raw: bytes) -> None:
+        body.extend(raw + b"\0" * (-len(raw) % 4))
+
+    def emit(path: str) -> None:
+        put(struct.pack(">I", BEGIN_NODE) + (path.rsplit("/", 1)[1] if path != "/" else "").encode() + b"\0")
+        for key, value in nodes[path].items():
+            if key not in names:
+                names[key] = len(strings)
+                strings.extend(key.encode() + b"\0")
+            put(struct.pack(">3I", PROP, len(value), names[key]) + value)
+        for kid in kids.get(path, []):
+            emit(kid)
+        put(struct.pack(">I", END_NODE))
+
+    emit("/")
+    put(struct.pack(">I", END))
+    rsv = rsvmap + bytes(16)
+    struct_off = 40 + len(rsv)
+    strings_off = struct_off + len(body)
+    head = struct.pack(">10I", 0xd00dfeed, strings_off + len(strings), struct_off, strings_off, 40,
+                       17, 16, 0, len(strings), len(body))
+    return head + rsv + bytes(body) + bytes(strings)
+
+
+def rsvmap(blob: bytes) -> bytes:
+    """the memory reservation entries of a dtb, without the closing zero entry."""
+    off = int.from_bytes(blob[16:20], "big")
+    end = off
+    while end + 16 <= len(blob) and blob[end:end + 16] != bytes(16):
+        end += 16
+    return blob[off:end]
+
+
 def cells(raw: bytes | None, *widths: int) -> list[tuple[int, ...]]:
     """Split a property into tuples of numbers, each @widths 32-bit cells wide."""
     raw = raw or b""

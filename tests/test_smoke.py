@@ -295,6 +295,11 @@ def _cells(*v):
     return b"".join(x.to_bytes(4, "big") for x in v)
 
 
+def _s(text):
+    """a dts string property value"""
+    return text.encode() + b"\0"
+
+
 def test_dts_dtbs_in_containers():
     import struct
     from freya import dts
@@ -453,6 +458,52 @@ def test_blobs_by_name():
         idx = blobs.Index(root)
         assert blobs._by_name(idx, {"ecc_list_", "slp_conf", "config.xml"}) == [
             "vendor/etc/ecc_list_OP01.xml", "vendor/etc/ecc_list_OP02.xml", "vendor/etc/slp_conf"]
+
+
+def test_dts_build_roundtrip():
+    from freya import dts
+    blob = _fdt({"model": _s("x"), "soc": {"uart@1": {"reg": _cells(1, 2)}}})
+    assert dts.parse(dts.build(dts.parse(blob))) == dts.parse(blob)
+
+
+def test_overlay_apply():
+    from freya import dts, overlay
+    # base.dts
+    #   soc { uart: uart@1 { phandle = <1>; status = "disabled"; }; };
+    base = _fdt({
+        "soc": {"uart@1": {"phandle": _cells(1), "status": _s("disabled")}},
+        "__symbols__": {"uart": _s("/soc/uart@1")},
+    })
+    # overlay.dts, as dtc -@ writes it
+    #   &uart { status = "okay"; dev: dev@0 { self = <&dev>; }; };
+    fragment = {
+        "target": _cells(0xffffffff),                  # &uart, filled in from __fixups__
+        "__overlay__": {
+            "status": _s("okay"),
+            "dev@0": {"phandle": _cells(1), "self": _cells(1)},
+        },
+    }
+    ovl = _fdt({
+        "fragment@0": fragment,
+        "__fixups__": {"uart": _s("/fragment@0:target:0")},
+        "__local_fixups__": {"fragment@0": {"__overlay__": {"dev@0": {"self": _cells(0)}}}},
+        "__symbols__": {"dev": _s("/fragment@0/__overlay__/dev@0")},
+    })
+
+    merged = dts.parse(overlay.apply(base, ovl))
+
+    assert merged["/soc/uart@1"]["status"] == _s("okay")
+    # the overlay's phandle 1 moves past the base's, and so does &dev
+    assert merged["/soc/uart@1/dev@0"] == {"phandle": _cells(2), "self": _cells(2)}
+    assert merged["/__symbols__"]["dev"] == _s("/soc/uart@1/dev@0")
+
+
+def test_overlay_lookup_like_libfdt():
+    from freya import overlay
+    tree = {"/": {}, "/soc": {}, "/soc/gpio@1": {}, "/soc/gpio": {}}
+    # a name without @unit takes the first child it names, in tree order
+    assert overlay.lookup(tree, "/soc/gpio") == "/soc/gpio@1"
+    assert overlay.lookup(tree, "/soc/gpio@2") is None
 
 
 def _run():

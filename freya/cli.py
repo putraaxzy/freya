@@ -27,7 +27,7 @@ import os
 import sys
 
 from . import (__version__, blobs, bringup, decrypt, dts, hals, hunt, ident, info, lk, mmio, mods,
-               native, panel, ram, scan, verify)
+               native, overlay, panel, ram, scan, verify)
 
 
 def _read(path: str) -> bytes:
@@ -134,7 +134,8 @@ def _cmd_bringup(a) -> int:
 def _cmd_dts(a) -> int:
     bound = dts.mainline_compatibles(a.linux) if a.linux else None
     drivers = mods.by_compat(mods.scan(a.mods)) if a.mods else None
-    for dts_path in (p for path in a.files for p in _dts_files(path)):
+    files = [p for path in a.files for p in _merged(path, a.overlay)] if a.overlay else a.files
+    for dts_path in (p for path in files for p in _dts_files(path)):
         if a.compat or bound is not None or drivers is not None:
             rows = dts.compatibles(dts_path)
             width = max((len(c.string) for c in rows), default=0)
@@ -147,6 +148,28 @@ def _cmd_dts(a) -> int:
                 print(f"{vendor} of {len(rows)} compatible(s) have no mainline binding",
                       file=sys.stderr)
     return 0
+
+
+def _merged(base_path: str, dtbo_path: str) -> list[str]:
+    """each overlay of @dtbo_path applied to the first dtb in @base_path it fits, one file each."""
+    base = dts.dtbs(_read(base_path))
+    if not base:
+        print(f"no devicetree found in {base_path}", file=sys.stderr)
+        return []
+    out = []
+    for i, ovl in enumerate(dts.dtbs(_read(dtbo_path))):
+        for j, b in enumerate(base):
+            try:
+                merged = overlay.apply(b, ovl)
+            except ValueError:
+                continue
+            out.append(f"{base_path}.{j}+dtbo{i}.dtb")
+            with open(out[-1], "wb") as fh:
+                fh.write(merged)
+            break
+        else:
+            print(f"overlay {i} of {dtbo_path} fits no devicetree in {base_path}", file=sys.stderr)
+    return out
 
 
 def _dts_files(path: str) -> list[str]:
@@ -436,6 +459,8 @@ def build_parser() -> argparse.ArgumentParser:
                    help="mainline checkout: tag each compatible bound or VENDOR")
     s.add_argument("--mods", metavar="DIR",
                    help="stock module dir: name the .ko that drives each compatible")
+    s.add_argument("--overlay", metavar="DTBO",
+                   help="apply each overlay in this dtbo.img to the dtb first, the device's final tree")
     s.set_defaults(fn=_cmd_dts)
 
     s = sub.add_parser("lk", help="MTK LK/bl2_ext images and panel init tables")
