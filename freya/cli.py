@@ -15,6 +15,8 @@
     freya hals   <dump>            vendor HALs from VINTF, and the binary serving each
     freya blobs  <dump> <elf>...   vendor blob closure, proprietary-files.txt ready
     freya blobs  <dump> --all      every served HAL, one section each
+    freya ram    <dtb>...          memory, reserved-memory and their users, later files diffed
+    freya mmio   <dtb>...          MMIO windows and IRQs per node, with the stock .ko
 """
 from __future__ import annotations
 
@@ -24,7 +26,7 @@ import os
 import sys
 
 from . import (__version__, blobs, bringup, decrypt, dts, hals, hunt, ident, info, lk, mods,
-               native, panel, scan, verify)
+               mmio, native, panel, ram, scan, verify)
 
 
 def _read(path: str) -> bytes:
@@ -131,11 +133,7 @@ def _cmd_bringup(a) -> int:
 def _cmd_dts(a) -> int:
     bound = dts.mainline_compatibles(a.linux) if a.linux else None
     drivers = mods.by_compat(mods.scan(a.mods)) if a.mods else None
-    for path in a.files:
-        dts_path = path
-        if path.endswith(".dtb"):
-            dts_path = dts.decompile(path)
-            print(f"{path} -> {dts_path}")
+    for dts_path in (p for path in a.files for p in _dts_files(path)):
         if a.compat or bound is not None or drivers is not None:
             rows = dts.compatibles(dts_path)
             width = max((len(c.string) for c in rows), default=0)
@@ -147,6 +145,61 @@ def _cmd_dts(a) -> int:
                 vendor = sum(c.string not in bound for c in rows)
                 print(f"{vendor} of {len(rows)} compatible(s) have no mainline binding",
                       file=sys.stderr)
+    return 0
+
+
+def _dts_files(path: str) -> list[str]:
+    """dts paths for a dts, a dtb, or every dtb inside a container."""
+    if path.endswith(".dts"):
+        return [path]
+    data = _read(path)
+    blobs = dts.dtbs(data)
+    if not blobs:
+        print(f"no devicetree found in {path}", file=sys.stderr)
+    dtbs = [path] if blobs == [data] else [f"{path}.{i}.dtb" for i in range(len(blobs))]
+    out = []
+    for dtb, blob in zip(dtbs, blobs):
+        if dtb != path:
+            with open(dtb, "wb") as fh:
+                fh.write(blob)
+        out.append(dts.decompile(dtb))
+        print(f"{dtb} -> {out[-1]}")
+    return out
+
+
+def _cmd_ram(a) -> int:
+    first = None
+    for path in a.files:
+        blobs = dts.dtbs(_read(path))
+        if not blobs:
+            print(f"no devicetree found in {path}", file=sys.stderr)
+        for blob in blobs:
+            lines = ram.report(dts.parse(blob))
+            print(f"== {path}")
+            if first is None:
+                first = lines
+                for line in lines:
+                    print(line)
+                continue
+            for line in lines:
+                if line not in first:
+                    print(f"+ {line}")
+            for line in first:
+                if line not in lines:
+                    print(f"- {line}")
+    return 0
+
+
+def _cmd_mmio(a) -> int:
+    drivers = mods.by_compat(mods.scan(a.mods)) if a.mods else None
+    for path in a.files:
+        blobs = dts.dtbs(_read(path))
+        if not blobs:
+            print(f"no devicetree found in {path}", file=sys.stderr)
+        for blob in blobs:
+            print(f"== {path}")
+            for line in mmio.report(dts.parse(blob), drivers):
+                print(line)
     return 0
 
 
@@ -372,6 +425,15 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--hal", help="add the binaries serving every HAL whose name contains this")
     s.add_argument("--all", action="store_true", help="every served HAL, grouped, shared libs last")
     s.set_defaults(fn=_cmd_blobs)
+
+    s = sub.add_parser("ram", help="RAM map of a dtb: memory, reserved-memory, users")
+    s.add_argument("files", nargs="+", help="dtb, DT table or /sys/firmware/fdt, later ones are diffed against the first")
+    s.set_defaults(fn=_cmd_ram)
+
+    s = sub.add_parser("mmio", help="MMIO windows and IRQs per devicetree node")
+    s.add_argument("files", nargs="+", help="dtb or any file holding one")
+    s.add_argument("--mods", metavar="DIR", help="stock module dir, name the .ko driving each node")
+    s.set_defaults(fn=_cmd_mmio)
 
     s = sub.add_parser("info", help="device identity across partitions")
     s.add_argument("dump")

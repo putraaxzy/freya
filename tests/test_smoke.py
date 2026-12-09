@@ -269,6 +269,83 @@ def test_mods_fw_named():
             "vendor/firmware/WMT_SOC.cfg", "vendor/firmware/gt9896s_cfg_6789v01.bin"]
 
 
+def _fdt(tree):
+    import struct
+    strings = b""
+
+    def node(name, props):
+        nonlocal strings
+        out = struct.pack(">I", 1) + name.encode() + b"\0"
+        out += b"\0" * (-len(out) % 4)
+        for k, v in props.items():
+            if isinstance(v, bytes):
+                out += struct.pack(">3I", 3, len(v), len(strings)) + v + b"\0" * (-len(v) % 4)
+                strings += k.encode() + b"\0"
+        for k, v in props.items():
+            if isinstance(v, dict):
+                out += node(k, v)
+        return out + struct.pack(">I", 2)
+
+    body = node("", tree) + struct.pack(">I", 9)
+    return struct.pack(">10I", 0xd00dfeed, 40 + len(body) + len(strings), 40, 40 + len(body),
+                       40, 17, 16, 0, len(strings), len(body)) + body + strings
+
+
+def _cells(*v):
+    return b"".join(x.to_bytes(4, "big") for x in v)
+
+
+def test_dts_dtbs_in_containers():
+    import struct
+    from freya import dts
+    blob = _fdt({"#address-cells": _cells(2), "chosen": {"bootargs": b"x\0"}})
+    table = struct.pack(">8I", 0xd7b7ab1e, 64 + len(blob), 32, 32, 1, 32, 2048, 0) \
+        + struct.pack(">8I", len(blob), 64, 0, 0, 0, 0, 0, 0) + blob
+    assert dts.dtbs(table) == [blob] and dts.dtbs(blob) == [blob]
+    assert dts.dtbs(b"kernel" + blob + blob) == [blob, blob]
+    assert dts.dtbs(b"\xd0\x0d\xfe\xed" + bytes(64)) == []
+
+
+def test_ram_report():
+    from freya import dts, ram
+    c = _cells
+    blob = _fdt({"#address-cells": c(2), "#size-cells": c(2),
+                 "chosen": {"bootargs": b"console=tty0 vmalloc=400M\0"},
+                 "memory": {"device_type": b"memory\0", "reg": c(0, 0x40000000, 0, 0x40000000)},
+                 "reserved-memory": {
+                     "#address-cells": c(2), "#size-cells": c(2),
+                     "cma": {"compatible": b"shared-dma-pool\0", "reusable": b"",
+                             "size": c(0, 0x10000000), "phandle": c(0x17),
+                             "alloc-ranges": c(0, 0x40000000, 0, 0x80000000)},
+                     "fw@4f000000": {"no-map": b"", "reg": c(0, 0x4f000000, 0, 0x100000)}},
+                 "ssmr": {"memory-region": c(0x17)}})
+    assert ram.report(dts.parse(blob)) == [
+        "  0x40000000  0x040000000   1024.00 MiB  memory",
+        "  0x4f000000  0x000100000      1.00 MiB  no-map   fw@4f000000",
+        "     dynamic  0x010000000    256.00 MiB  reusable cma  [shared-dma-pool]  <- ssmr"
+        "  in 0x40000000-0xc0000000",
+        "bootargs vmalloc=400M"]
+
+def test_mmio_report():
+    from freya import dts, mmio
+    c = _cells
+    blob = _fdt({"#address-cells": c(2), "#size-cells": c(2), "interrupt-parent": c(1),
+                 "gic": {"compatible": b"arm,gic-v3\0", "#interrupt-cells": c(4), "phandle": c(1),
+                         "interrupt-controller": b"", "reg": c(0, 0xc000000, 0, 0x40000)},
+                 "sram": {"#address-cells": c(1), "#size-cells": c(1),
+                          "ranges": c(0, 0, 0x10450000, 0x80), "reg": c(0, 0x10450000, 0, 0x80),
+                          "x@10": {"reg": c(0x10, 0x8)}},
+                 "i2c@11017000": {"compatible": b"mediatek,mt6983-i2c\0", "#address-cells": c(1),
+                                  "#size-cells": c(0), "reg": c(0, 0x11017000, 0, 0x1000),
+                                  "interrupts": c(0, 149, 4, 0), "pmic@34": {"reg": c(0x34)}},
+                 "off@1000": {"status": b"disabled\0", "reg": c(0, 0x1000, 0, 0x10)}})
+    assert mmio.report(dts.parse(blob), {"mediatek,mt6983-i2c": ["i2c_mt65xx"]}) == [
+        "0x000c000000  0x00040000  gic  [arm,gic-v3]  -",
+        "0x0010450000  0x00000080  sram  -",
+        "0x0010450010  0x00000008  x@10  -",
+        "0x0011017000  0x00001000  i2c@11017000  [mediatek,mt6983-i2c]  irq spi 149  i2c_mt65xx"]
+
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:
