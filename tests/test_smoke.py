@@ -540,6 +540,28 @@ def test_fstab_board():
     ]
 
 
+def test_sepolicy_labels_like_libselinux():
+    import tempfile
+    from freya import sepolicy
+    with tempfile.TemporaryDirectory() as root:
+        _write(root, "vendor/etc/selinux/vendor_file_contexts", "\n".join([
+            r"/vendor/bin/atcid                      u:object_r:atcid_exec:s0",
+            r"/(vendor|system/vendor)/bin/atc.*      u:object_r:atc_exec:s0",
+            r"/vendor/lib64/libfoo\.so               u:object_r:same_process_hal_file:s0",
+            r"/vendor/etc(/.*)?                      u:object_r:vendor_configs_file:s0",
+        ]))
+        _write(root, "vendor_boot/ramdisk/plat_file_contexts", r"/vendor/etc(/.*)?  u:object_r:vendor_configs_file:s0")
+        files = ["vendor/bin/atcid", "vendor/bin/atci_service", "vendor/lib64/libfoo.so", "vendor/etc/x.xml"]
+
+        lines = sepolicy.lines(root, files)
+
+    # an exact path wins over a regex that comes later, a spec the platform has is left out
+    assert [line.split() for line in lines] == [
+        ["/(vendor|system/vendor)/bin/atc.*", "u:object_r:atc_exec:s0"],
+        ["/vendor/bin/atcid", "u:object_r:atcid_exec:s0"],
+        ["/vendor/lib64/libfoo\\.so", "u:object_r:same_process_hal_file:s0"],
+    ]
+
 def _run():
     fns = [v for k, v in sorted(globals().items()) if k.startswith("test_")]
     for fn in fns:

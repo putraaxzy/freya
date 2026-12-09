@@ -27,7 +27,7 @@ import os
 import sys
 
 from . import (__version__, blobs, bringup, decrypt, dts, fstab, hals, hunt, ident, info, lk, mmio,
-               mods, native, overlay, panel, ram, scan, verify)
+               mods, native, overlay, panel, ram, scan, sepolicy, verify)
 
 
 def _read(path: str) -> bytes:
@@ -197,6 +197,15 @@ def _cmd_fstab(a) -> int:
         print(f"no fstab found in {a.dump}", file=sys.stderr)
         return 1
     for line in fstab.board(fstab.parse(path), fstab.image_sizes(a.dump)):
+        print(line)
+    return 0
+
+
+def _cmd_sepolicy(a) -> int:
+    if not sepolicy.contexts(a.dump)[0]:
+        print(f"no vendor file_contexts found in {a.dump}", file=sys.stderr)
+        return 1
+    for line in sepolicy.lines(a.dump, sorted(blobs.listed(a.list))):
         print(line)
     return 0
 
@@ -504,6 +513,11 @@ def build_parser() -> argparse.ArgumentParser:
     s = sub.add_parser("fstab", help="BoardConfig.mk partition lines from the fstab of a dump")
     s.add_argument("dump")
     s.set_defaults(fn=_cmd_fstab)
+
+    s = sub.add_parser("sepolicy", help="file_contexts lines for the blobs of a proprietary-files.txt")
+    s.add_argument("dump")
+    s.add_argument("list", help="proprietary-files.txt, blobs --all writes one")
+    s.set_defaults(fn=_cmd_sepolicy)
 
     s = sub.add_parser("ram", help="RAM map of a dtb: memory, reserved-memory, users")
     s.add_argument("files", nargs="+", help="dtb, DT table or /sys/firmware/fdt, later ones are diffed against the first")
